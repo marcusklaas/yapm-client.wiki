@@ -21,9 +21,7 @@ Instead, we provide authentication using [HMACs](https://en.wikipedia.org/wiki/H
         library: String  // json
     }
 
-But this does not prevent any one else from uploading false library files. To achieve this, we store the double hash on the server. `TODO: finish this paragraph`
-
-This scheme has the added benefit of protecting against accidental write conflicts. Image two authenticated users `A` and `B` who are updating the library around the same time. Let's say that they both are at version `1` at the start of our example. Without a versioned system, `A` and `B` would both make their changes, and upload version `2` independently. Since they are both authenticated, the server would accept their changes and serve the last received version, effectively discarding one of the two change sets. Using the scheme above, this cannot happen. Once a library with version `2` has been received, the server will decline the second update. That user should then pull the most recent version, apply its changes to that version and upload the resulting library as version `3`.
+But this does not prevent any one else from uploading false library files. To achieve this, we store the double hash (`sha1(sha1(password))`) of the password on the server. To authenticate our updates, we send a single hash along with the new library. While eavesdroppers can not use this hash to decrypt the library, they can use it to push updates. For this reason, it is important to communicate with the server over HTTPS. 
 
 The library
 ===========
@@ -37,7 +35,11 @@ The library at its core is an object in JSON. The structure is detailed below:
         blob: String // base64 encoded byte stream
     }
 
-This blob is the result of `encrypt(compress(passwordList))`, where `passwordList` is simply an array of password objects. A password object looks like this:
+The `api_version` property is there to check compatibility between the client and the storage format. 
+
+This `library_version` property protects against accidental write conflicts. The server only accepts updates which increment the `library_version` by one. Image two authenticated users `A` and `B` who are updating the library around the same time. Let's say that they both are at version `1` at the start of our example. Without a versioned system, `A` and `B` would both make their changes, and upload version `2` independently. Since they are both authenticated, the server would accept their changes and serve the last received version, effectively discarding one of the two change sets. Using the scheme above, this cannot happen. Once a library with version `2` has been received, the server will decline the second update. That user should then pull the most recent version, apply its changes to that version and upload the resulting library as version `3`.
+
+The blob is a byte stream encoded in base64. The byte stream reduces to a JSON encoded list of password objects after decryption and inflation. A password object looks like this:
 
     {
         title: String,
@@ -49,7 +51,7 @@ This blob is the result of `encrypt(compress(passwordList))`, where `passwordLis
 
 It may be extended with more properties. It is important that additions to the password object coincide with a bump in the API version.
 
-To produce a blob, this object is encoded as a JSON string. It is then compressed using either lz. The resulting byte stream is encrypted using the AES-CBC-256 cypher. The library version is used as initialization vector. The key is derived using a scheme similar to that of WPA2:
+To produce a blob, the list of password objects is encoded as a JSON string. It is then compressed using lz. The resulting byte stream is encrypted using the AES-CBC-256 cypher. The library version is used as initialization vector. The key is derived using a scheme similar to that of WPA2:
 
     key = PBKDF2(HMAC−SHA1, passphrase, library_version, 4096, 256)
     
